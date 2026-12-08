@@ -36,8 +36,8 @@
     name: "{{ [package_manifest.name, package_name, operator_install_mode | lower, 'subscription'] | join('-') }}"
     api_version: operators.coreos.com/v1alpha1
     kind: Subscription
-  register: subscription
-  until: subscription.resources[0].status.currentCSV is defined
+  register: operator_subscription
+  until: operator_subscription.resources[0].status.currentCSV is defined
   retries: 10
   delay: 10
 - name: Get CSV and report
@@ -45,32 +45,35 @@
     - name: Get CSV Completed
       kubernetes.core.k8s_info:
         namespace: "{{ operator_install_namespace }}"
-        name: "{{ subscription.resources[0].status.currentCSV }}"
+        name: "{{ operator_subscription.resources[0].status.currentCSV }}"
         api_version: operators.coreos.com/v1alpha1
         kind: ClusterServiceVersion
-      register: result
+      register: operator_result
       until:
-        - result.resources[0] is defined
-        - result.resources[0].status is defined
-        - result.resources[0].status.phase is defined
-        - result.resources[0].status.phase == "Succeeded"
+        - operator_result.resources[0] is defined
+        - operator_result.resources[0].status is defined
+        - operator_result.resources[0].status.phase is defined
+        - operator_result.resources[0].status.phase == "Succeeded"
       retries: 30
       delay: 10
-      failed_when: result.resources is not defined or result.resources | length == 0 or result.resources[0].status.phase != "Succeeded"
+      failed_when: >
+          operator_result.resources is not defined or
+          operator_result.resources | length == 0 or
+          operator_result.resources[0].status.phase != "Succeeded"
   rescue:
     - name: Set timeout
       ansible.builtin.set_fact:
         operator_timeout: true
 - name: Create stat
   ansible.builtin.set_fact:
-    package:
+    operator_package_stat:
       name: "{{ package_name }}"
       channel: "{{ package_manifest.name }}"
       install_mode: "{{ operator_install_mode }}"
-      result: "{{ (operator_timeout | default(false)) | ternary('timeout', result.resources[0].status.phase | default('')) }}"
-      message: "{{ result.resources[0].status.message | default('') }}"
-      reason: "{{ result.resources[0].status.reason | default('') }}"
+      result: "{{ (operator_timeout | default(false)) | ternary('timeout', operator_result.resources[0].status.phase | default('')) }}"
+      message: "{{ operator_result.resources[0].status.message | default('') }}"
+      reason: "{{ operator_result.resources[0].status.reason | default('') }}"
 - name: Push stats
   ansible.builtin.set_stats:
     data:
-      operators: "{{ [package] }}"
+      operators: "{{ [operator_package_stat] }}"
