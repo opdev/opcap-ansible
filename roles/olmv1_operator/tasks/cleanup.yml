@@ -1,0 +1,22 @@
+---
+# OLMv1 follows Kubernetes cascading deletion. Deleting the ClusterExtension
+# removes the operator's deployments, RBAC, CRDs, CRs of those CRDs and the
+# managed namespace. Only run this on a disposable cluster.
+- name: Delete ClusterExtension for operator
+  kubernetes.core.k8s:
+    state: absent
+    api_version: olm.operatorframework.io/v1
+    kind: ClusterExtension
+    name: "{{ package }}"
+    wait: true
+    wait_timeout: 300
+  register: olmv1_operator_delete_result
+  failed_when: false
+
+- name: Report cleanup failure
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: ClusterExtension {{ package }} was not deleted cleanly:
+      {{ olmv1_operator_delete_result.msg | default('unknown error') }}.
+      Check for finalizers and leftover resources.
+  when: olmv1_operator_delete_result is failed

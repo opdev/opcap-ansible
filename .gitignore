@@ -42,3 +42,9 @@ collections/
 # Ignore context from ansible-builder
 context/
 
+
+# OLMv1 evidence
+olmv1-evidence/
+
+# local virtualenv
+.venv/
