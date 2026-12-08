@@ -18,6 +18,9 @@
           sourceType: Catalog
           catalog:
             packageName: "{{ package }}"
+            selector:
+                matchLabels:
+                     olm.operatorframework.io/metadata.name: "{{ olmv1_catalog_name }}"
 
 - name: Wait for ClusterExtension to resolve
   kubernetes.core.k8s_info:
