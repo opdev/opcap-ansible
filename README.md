@@ -14,17 +14,24 @@ out of scope for this playbook.
 
 Prerequisites:
 
-* A disposable OpenShift 5.1 or newer cluster with OLMv1 available
-  (TechPreviewNoUpgrade on 5.1). Use cluster-bot: `launch nightly aws,techpreview`
+* A disposable OpenShift 5.1 or newer cluster with OLMv1 available.
 * A `ClusterCatalog` that serves the published certified-operators index
   image. The default name is `openshift-certified-operators`.
 * A checkout of the `certified-operators` repository (only used to build the
   package list; the bundles come from the published catalog)
 * The `kubernetes.core` collection
 
+Namespace handling:
+
+* By default the role omits `spec.namespace` and OLMv1 creates a managed
+  namespace owned by the extension. This requires the BoxcutterRuntime
+  feature gate.
+* Set `olmv1_operator_namespace` to install into a namespace the role creates
+  instead. This works on clusters without the gate.
+
 Only run this on a disposable cluster. OLMv1 uses Kubernetes cascading
 deletion: deleting the `ClusterExtension` removes the operator's resources
-and its managed namespace.
+and its namespace.
 
 Run the playbook:
 
