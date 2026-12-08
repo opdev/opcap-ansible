@@ -52,3 +52,7 @@ cleanup: true
 # packages:
 #   - name: zabbix-operator-certified
 # cleanup: true
+# Optional namespace to install into. When empty, the namespace is omitted
+# and OLMv1 creates a managed namespace (requires the BoxcutterRuntime
+# feature gate). Set this on clusters without the gate.
+# olmv1_operator_namespace: olmv1-install-test

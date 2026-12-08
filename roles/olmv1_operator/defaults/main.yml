@@ -7,3 +7,10 @@ olmv1_operator_timeout_retries: 40
 olmv1_operator_timeout_delay: 15
 # Directory for evidence and the results TSV.
 olmv1_operator_evidence_dir: "{{ playbook_dir }}/olmv1-evidence/{{ olmv1_run_date | default('run') }}"
+# Optional namespace to install the operator into. When set, the role creates
+# the namespace and the extension installs into it (OLMv1 installs into
+# existing namespaces without managing their lifecycle). This is required on
+# clusters without the BoxcutterRuntime feature gate (e.g. standard feature
+# set). When unset, the namespace is omitted and OLMv1 creates and manages
+# its own namespace (requires BoxcutterRuntime).
+olmv1_operator_namespace: ""

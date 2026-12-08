@@ -2,6 +2,19 @@
 # Create the ClusterExtension and wait for the Installed condition.
 # The namespace is omitted on purpose: OLMv1 creates a managed namespace
 # owned by the extension. This is the default install path on OLMv1.
+- name: Create namespace for the operator when set
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: "{{ olmv1_operator_namespace }}"
+        labels:
+          opdev: opcap
+          opcap: olmv1
+  when: olmv1_operator_namespace | default('') | length > 0
+
 - name: Create ClusterExtension for operator
   kubernetes.core.k8s:
     state: present
@@ -14,6 +27,7 @@
           opdev: opcap
           opcap: olmv1
       spec:
+        namespace: "{{ olmv1_operator_namespace | default(omit, true) }}"
         source:
           sourceType: Catalog
           catalog:
