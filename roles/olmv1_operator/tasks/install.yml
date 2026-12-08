@@ -1,0 +1,158 @@
+---
+# Create the ClusterExtension and wait for the Installed condition.
+# The namespace is omitted on purpose: OLMv1 creates a managed namespace
+# owned by the extension. This is the default install path on OLMv1.
+- name: Create ClusterExtension for operator
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: olm.operatorframework.io/v1
+      kind: ClusterExtension
+      metadata:
+        name: "{{ package }}"
+        labels:
+          opdev: opcap
+          opcap: olmv1
+      spec:
+        source:
+          sourceType: Catalog
+          catalog:
+            packageName: "{{ package }}"
+
+- name: Wait for ClusterExtension to resolve
+  kubernetes.core.k8s_info:
+    api_version: olm.operatorframework.io/v1
+    kind: ClusterExtension
+    name: "{{ package }}"
+  register: olmv1_operator_ce
+  until: >-
+    (olmv1_operator_ce.resources | length > 0) and
+    (
+      (
+        olmv1_operator_ce.resources[0].status.conditions | default([]) |
+        selectattr('type', 'eq', 'Installed') |
+        map(attribute='status') | first | default('') == 'True'
+      ) or
+      (
+        olmv1_operator_ce.resources[0].status.conditions | default([]) |
+        selectattr('type', 'eq', 'Progressing') |
+        map(attribute='reason') | first | default('') in ['Retrying', 'Blocked']
+      )
+    )
+  retries: "{{ olmv1_operator_timeout_retries }}"
+  delay: "{{ olmv1_operator_timeout_delay }}"
+  failed_when: false
+
+- name: Derive install outcome
+  ansible.builtin.set_fact:
+    olmv1_operator_ce_status: "{{ olmv1_operator_ce.resources[0].status | default({}) }}"
+
+- name: Derive condition projections
+  ansible.builtin.set_fact:
+    olmv1_operator_installed: >-
+      {{ olmv1_operator_ce_status.conditions | default([]) |
+         selectattr('type', 'eq', 'Installed') |
+         map(attribute='status') | first | default('False') }}
+    olmv1_operator_installed_reason: >-
+      {{ olmv1_operator_ce_status.conditions | default([]) |
+         selectattr('type', 'eq', 'Installed') |
+         map(attribute='reason') | first | default('') }}
+    olmv1_operator_installed_message: >-
+      {{ (olmv1_operator_ce_status.conditions | default([]) |
+          selectattr('type', 'eq', 'Installed') |
+          map(attribute='message') | first | default('')) |
+         regex_replace('[\t\r\n]+', ' ') }}
+    olmv1_operator_progressing_reason: >-
+      {{ olmv1_operator_ce_status.conditions | default([]) |
+         selectattr('type', 'eq', 'Progressing') |
+         map(attribute='reason') | first | default('') }}
+    olmv1_operator_progressing_message: >-
+      {{ (olmv1_operator_ce_status.conditions | default([]) |
+          selectattr('type', 'eq', 'Progressing') |
+          map(attribute='message') | first | default('')) |
+         regex_replace('[\t\r\n]+', ' ') }}
+    olmv1_operator_version: "{{ olmv1_operator_ce_status.install.bundle.version | default('') }}"
+
+- name: Classify install result
+  ansible.builtin.set_fact:
+    olmv1_operator_result: >-
+      {{ 'ready' if olmv1_operator_installed == 'True'
+         else ('failed' if olmv1_operator_progressing_reason in ['Retrying', 'Blocked']
+               else 'timeout') }}
+
+- name: Create evidence directory
+  ansible.builtin.file:
+    path: "{{ olmv1_operator_evidence_dir }}/{{ package }}"
+    state: directory
+    mode: "0755"
+  when: olmv1_operator_result != 'ready'
+
+- name: Capture ClusterExtension state on failure
+  kubernetes.core.k8s_info:
+    api_version: olm.operatorframework.io/v1
+    kind: ClusterExtension
+    name: "{{ package }}"
+  register: olmv1_operator_ce_dump
+  failed_when: false
+  when: olmv1_operator_result != 'ready'
+
+- name: Save ClusterExtension state on failure
+  ansible.builtin.copy:
+    content: "{{ (olmv1_operator_ce_dump.resources | default([])) | to_nice_yaml }}"
+    dest: "{{ olmv1_operator_evidence_dir }}/{{ package }}/clusterextension.yaml"
+    mode: "0644"
+  when: olmv1_operator_result != 'ready'
+
+- name: Capture ClusterObjectSets on failure
+  kubernetes.core.k8s_info:
+    api_version: olm.operatorframework.io/v1
+    kind: ClusterObjectSet
+  register: olmv1_operator_cos_dump
+  failed_when: false
+  when: olmv1_operator_result != 'ready'
+
+- name: Save ClusterObjectSets on failure
+  ansible.builtin.copy:
+    content: "{{ (olmv1_operator_cos_dump.resources | default([])) | to_nice_yaml }}"
+    dest: "{{ olmv1_operator_evidence_dir }}/{{ package }}/clusterobjectsets.yaml"
+    mode: "0644"
+  when: olmv1_operator_result != 'ready'
+
+- name: Build results TSV line
+  ansible.builtin.set_fact:
+    olmv1_operator_tsv_line: >-
+      {{ [olmv1_run_date, package, olmv1_operator_version,
+          olmv1_operator_result, olmv1_operator_progressing_reason,
+          olmv1_operator_progressing_message,
+          olmv1_operator_installed_reason,
+          olmv1_operator_installed_message,
+          openshift_cluster_version | default('')]
+         | map('regex_replace', '[\t\r\n]+', ' ')
+         | map('regex_replace', '__TAB__', ' ')
+         | join('__TAB__') | regex_replace('__TAB__', '\t') }}
+
+- name: Append result to summary TSV
+  ansible.builtin.lineinfile:
+    path: "{{ olmv1_operator_evidence_dir }}/results.tsv"
+    create: true
+    insertafter: EOF
+    line: "{{ olmv1_operator_tsv_line }}"
+    mode: "0644"
+
+- name: Create stat
+  ansible.builtin.set_fact:
+    olmv1_operator_package_stat:
+      name: "{{ package }}"
+      catalog: certified-operators
+      catalog_mode: olmv1
+      channel: ""
+      install_mode: "AllNamespaces"
+      version: "{{ olmv1_operator_version }}"
+      result: "{{ olmv1_operator_result }}"
+      message: "{{ olmv1_operator_installed_message | default(olmv1_operator_progressing_message, true) }}"
+      reason: "{{ olmv1_operator_installed_reason | default(olmv1_operator_progressing_reason, true) }}"
+
+- name: Push stats
+  ansible.builtin.set_stats:
+    data:
+      olmv1_operators: "{{ [olmv1_operator_package_stat] }}"

@@ -3,6 +3,47 @@ Contains Ansible playbooks for installing operators and checking status of the i
 
 ## Usage
 
+### OLMv1 install assessments
+
+`olmv1-install.yml` answers one question: do the certified operators in a
+release catalog install with OLMv1? For each package it creates a
+`ClusterExtension`, waits for the `Installed` condition, records the result,
+and deletes the extension again. It is the install leg of Track 1 of the
+OLMv1 adoption plan. Update, uninstall, console and migration testing are
+out of scope for this playbook.
+
+Prerequisites:
+
+* A disposable OpenShift 5.1 or newer cluster with OLMv1 available
+  (TechPreviewNoUpgrade on 5.1). Use cluster-bot: `launch nightly aws,techpreview`
+* A `ClusterCatalog` that serves the published certified-operators index
+  image. The default name is `openshift-certified-operators`.
+* A checkout of the `certified-operators` repository (only used to build the
+  package list; the bundles come from the published catalog)
+* The `kubernetes.core` collection
+
+Only run this on a disposable cluster. OLMv1 uses Kubernetes cascading
+deletion: deleting the `ClusterExtension` removes the operator's resources
+and its managed namespace.
+
+Run the playbook:
+
+```
+ansible-navigator run olmv1-install.yml --container-engine podman --eei quay.io/opdev/opcap-ansible-ee:latest -e @vars.yml --penv K8S_AUTH_KUBECONFIG -m stdout
+```
+
+or with a virtual environment:
+
+```
+ansible-playbook -e @vars.yml -e olmv1_catalog_path=/path/to/certified-operators/catalogs/v5.1 olmv1-install.yml
+```
+
+Results are appended to `olmv1-evidence/<date>/results.tsv`, and a line per
+package is pushed via `set_stats` (key: `olmv1_operators`). For each package
+that does not reach `Installed`, the role writes `clusterextension.yaml` and
+`clusterobjectsets.yaml` to `olmv1-evidence/<date>/<package>/` before
+cleanup.
+
 ### Setup
 Set the following env vars:
 

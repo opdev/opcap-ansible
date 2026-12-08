@@ -1,0 +1,174 @@
+---
+- name: Gather cluster info and OLMv1 inventory
+  hosts: localhost
+  vars:
+    # Path to the catalogs/<release> directory of a certified-operators
+    # checkout. Used only to build the package list. The bundles that are
+    # installed come from the published catalog (olmv1_catalog_name).
+    olmv1_catalog_path: "{{ lookup('env', 'OLMV1_CATALOG_PATH') | default(playbook_dir + '/../certified-operators/catalogs/v5.1', true) }}"
+    olmv1_catalog_name: openshift-certified-operators
+    olmv1_catalog_image: registry.redhat.io/redhat/certified-operator-index:v5.1
+  gather_facts: false
+  tasks:
+    - name: Only gather date_time to facts
+      ansible.builtin.setup:
+        filter:
+          - ansible_date_time
+    - name: Set current date to stats
+      ansible.builtin.set_stats:
+        data:
+          current_date: "{{ ansible_date_time.date }}"
+    - name: Get K8S cluster info
+      kubernetes.core.k8s_cluster_info:
+      register: ocp_version
+      no_log: true
+    - name: Save cluster version
+      ansible.builtin.set_stats:
+        data:
+          k8s_cluster_version: "{{ ocp_version.version.server.kubernetes }}"
+    - name: Get OpenShift cluster info
+      kubernetes.core.k8s_info:
+        api_version: "config.openshift.io/v1"
+        kind: ClusterVersion
+        name: version
+      register: openshift_cluster_version
+      failed_when: >
+        (openshift_cluster_version.resources[0] is not defined) or
+        (openshift_cluster_version.resources[0] == "")
+    - name: Save OpenShift cluster info
+      ansible.builtin.set_stats:
+        data:
+          openshift_cluster_version: "{{ openshift_cluster_version.resources[0].status.history[0].version }}"
+    - name: Check that the ClusterExtension API is available
+      kubernetes.core.k8s_info:
+        api_version: "olm.operatorframework.io/v1"
+        kind: ClusterExtension
+        name: preflight-does-not-exist
+      register: ce_api
+      failed_when: false
+    - name: Fail when the ClusterExtension API is not available
+      ansible.builtin.fail:
+        msg: >-
+          The ClusterExtension API (olm.operatorframework.io/v1) is not available
+          on this cluster. Use an OpenShift 5.1 or newer nightly with the
+          TechPreviewNoUpgrade feature gate, for example:
+          launch nightly aws,techpreview
+      when: ce_api.resources is not defined
+    - name: Check that the certified-operators ClusterCatalog is available
+      kubernetes.core.k8s_info:
+        api_version: "olm.operatorframework.io/v1"
+        kind: ClusterCatalog
+        name: "{{ olmv1_catalog_name }}"
+      register: clustercatalog
+      failed_when: false
+    - name: Fail when the certified-operators ClusterCatalog is missing
+      ansible.builtin.fail:
+        msg: >-
+          ClusterCatalog {{ olmv1_catalog_name }} was not found. OLMv1 resolves
+          packages from ClusterCatalogs. Create one that serves the published
+          certified-operators index image, for example:
+          oc apply -f - <<'EOF'
+          apiVersion: olm.operatorframework.io/v1
+          kind: ClusterCatalog
+          metadata:
+            name: {{ olmv1_catalog_name }}
+          spec:
+            source:
+              type: Image
+              image:
+                ref: {{ olmv1_catalog_image }}
+          EOF
+          Then run this playbook again.
+      when: clustercatalog.resources is not defined or clustercatalog.resources | length == 0
+    - name: Note the catalog source image
+      ansible.builtin.debug:
+        msg: "ClusterCatalog {{ olmv1_catalog_name }} serves {{ clustercatalog.resources[0].spec.source.image.ref | default('unknown') }}"
+    - name: Check that the catalog directory exists
+      ansible.builtin.stat:
+        path: "{{ olmv1_catalog_path }}"
+      register: catalog_path_stat
+      when: packages | default([]) | length == 0
+    - name: Fail when the catalog directory is missing
+      ansible.builtin.fail:
+        msg: >-
+          olmv1_catalog_path does not exist: {{ olmv1_catalog_path }}.
+          Point it at a catalogs/<release> directory of the
+          certified-operators repository, or set 'packages' in vars.yml.
+      when:
+        - packages | default([]) | length == 0
+        - not catalog_path_stat.stat.exists
+    - name: List packages in the catalog directory
+      ansible.builtin.find:
+        paths: "{{ olmv1_catalog_path }}"
+        file_type: directory
+      register: catalog_dirs
+      when: packages | default([]) | length == 0
+    - name: Build package list from the catalog directory
+      ansible.builtin.set_fact:
+        packages: "{{ catalog_dirs.files | map(attribute='path') | map('basename') | sort | list }}"
+      when:
+        - packages | default([]) | length == 0
+        - catalog_dirs is defined
+    - name: Fail when the package list is empty
+      ansible.builtin.fail:
+        msg: >-
+          No packages found. Set 'packages' in vars.yml, or point
+          'olmv1_catalog_path' at a catalogs/<release> directory of the
+          certified-operators repository (current value: {{ olmv1_catalog_path }}).
+      when: packages | default([]) | length == 0
+    - name: Normalize package entries to dicts
+      ansible.builtin.set_fact:
+        packages: "{{ normalized }}"
+      vars:
+        normalized: >-
+          {%- set out = [] -%}
+          {%- for p in packages -%}
+          {%- set _ = out.append(p if p is mapping else {'name': p}) -%}
+          {%- endfor -%}
+          {{ out }}
+    - name: Create evidence directory
+      ansible.builtin.file:
+        path: "{{ playbook_dir }}/olmv1-evidence/{{ ansible_date_time.date }}"
+        state: directory
+        mode: "0755"
+    - name: Build results TSV header line
+      ansible.builtin.set_fact:
+        olmv1_results_header: >-
+          {{ ['date', 'package', 'version', 'result',
+              'progressing_reason', 'progressing_message',
+              'installed_reason', 'installed_message',
+              'ocp_version']
+             | join('__TAB__') | regex_replace('__TAB__', '\t') }}
+    - name: Write results TSV header
+      ansible.builtin.copy:
+        dest: "{{ playbook_dir }}/olmv1-evidence/{{ ansible_date_time.date }}/results.tsv"
+        content: "{{ olmv1_results_header }}\n"
+        mode: "0644"
+    - name: Build package inventory
+      ansible.builtin.add_host:
+        name: "{{ item.name }}"
+        groups: olmv1_packages
+        ansible_connection: local
+        ansible_ssh_host: localhost
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+        package: "{{ item.name }}"
+        olmv1_run_date: "{{ ansible_date_time.date }}"
+        openshift_cluster_version: "{{ openshift_cluster_version.resources[0].status.history[0].version }}"
+      loop: "{{ packages }}"
+
+- name: Run OLMv1 install assessments
+  hosts: olmv1_packages
+  gather_facts: false
+  serial:
+    - 1
+    - 5
+    - "{{ max_batch_size | default(10) }}"
+  max_fail_percentage: 99
+  roles:
+    - role: olmv1_operator
+      olmv1_operator_mode: install
+    - role: olmv1_operator
+      olmv1_operator_mode: cleanup
+      when: cleanup | default(true)
+      tags:
+        - cleanup

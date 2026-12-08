@@ -1,0 +1,10 @@
+---
+- name: Install operator with OLMv1
+  ansible.builtin.include_tasks: install.yml
+  when: olmv1_operator_mode == 'install'
+
+- name: Clean up operator installed with OLMv1
+  ansible.builtin.include_tasks: cleanup.yml
+  when: olmv1_operator_mode == 'cleanup'
+  tags:
+    - cleanup

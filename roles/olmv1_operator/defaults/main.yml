@@ -1,0 +1,9 @@
+---
+# defaults file for olmv1_operator
+# Mode is 'install' or 'cleanup'.
+olmv1_operator_mode: install
+# 40 retries x 15 seconds = 10 minutes to reach a terminal state.
+olmv1_operator_timeout_retries: 40
+olmv1_operator_timeout_delay: 15
+# Directory for evidence and the results TSV.
+olmv1_operator_evidence_dir: "{{ playbook_dir }}/olmv1-evidence/{{ olmv1_run_date | default('run') }}"

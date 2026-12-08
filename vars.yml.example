@@ -38,3 +38,17 @@ packages:
     catalog_source: redhat-operators
     catalog_source_namespace: openshift-marketplace
 cleanup: true
+
+# For OLMv1 install assessments (olmv1-install.yml).
+# Requires a disposable OpenShift 5.1+ cluster with OLMv1 (TPNU on 5.1)
+# and a ClusterCatalog that serves the published certified-operators index.
+# Path to a catalogs/<release> directory of a certified-operators checkout.
+# Used only to build the package list. Bundles come from the published catalog.
+# olmv1_catalog_path: /path/to/certified-operators/catalogs/v5.1
+# ClusterCatalog that serves the certified-operators index image.
+# olmv1_catalog_name: openshift-certified-operators
+# olmv1_catalog_image: registry.redhat.io/redhat/certified-operator-index:v5.1
+# Packages to test. When empty, the package list is read from olmv1_catalog_path.
+# packages:
+#   - name: zabbix-operator-certified
+# cleanup: true
