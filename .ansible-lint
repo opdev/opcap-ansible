@@ -6,6 +6,5 @@ exclude_paths:
   - OWNERS
   - README.md
   - LICENSE
-parseable: true
 strict: true
 offline: false
