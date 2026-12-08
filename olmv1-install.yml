@@ -144,6 +144,7 @@
         dest: "{{ playbook_dir }}/olmv1-evidence/{{ ansible_date_time.date }}/results.tsv"
         content: "{{ olmv1_results_header }}\n"
         mode: "0644"
+        force: false
     - name: Build package inventory
       ansible.builtin.add_host:
         name: "{{ item.name }}"
