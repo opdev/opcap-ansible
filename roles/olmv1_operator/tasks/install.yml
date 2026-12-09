@@ -153,7 +153,7 @@
           olmv1_operator_version_constraint | default(''),
           olmv1_operator_version,
           olmv1_operator_source_catalog | default(''),
-          olmv1_catalog_name,
+          olmv1_operator_catalog_name,
           olmv1_operator_result, olmv1_operator_progressing_reason,
           olmv1_operator_progressing_message,
           olmv1_operator_installed_reason,
@@ -175,7 +175,7 @@
   ansible.builtin.set_fact:
     olmv1_operator_package_stat:
       name: "{{ package }}"
-      catalog: certified-operators
+      catalog: "{{ olmv1_operator_catalog_name }}"
       catalog_mode: olmv1
       channel: ""
       install_mode: "AllNamespaces"
