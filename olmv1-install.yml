@@ -134,7 +134,8 @@
     - name: Build results TSV header line
       ansible.builtin.set_fact:
         olmv1_results_header: >-
-          {{ ['date', 'package', 'version', 'result',
+          {{ ['date', 'package', 'requested_version', 'resolved_version',
+              'source_catalog', 'catalog', 'result',
               'progressing_reason', 'progressing_message',
               'installed_reason', 'installed_message',
               'ocp_version']
@@ -153,6 +154,8 @@
         ansible_ssh_host: localhost
         ansible_python_interpreter: "{{ ansible_playbook_python }}"
         package: "{{ item.name }}"
+        olmv1_operator_version_constraint: "{{ item.version | default('') }}"
+        olmv1_operator_source_catalog: "{{ item.source_catalog | default('') }}"
         olmv1_run_date: "{{ ansible_date_time.date }}"
         openshift_cluster_version: "{{ openshift_cluster_version.resources[0].status.history[0].version }}"
       loop: "{{ packages }}"
@@ -160,10 +163,7 @@
 - name: Run OLMv1 install assessments
   hosts: olmv1_packages
   gather_facts: false
-  serial:
-    - 1
-    - 5
-    - "{{ max_batch_size | default(10) }}"
+  serial: "{{ max_batch_size | default(1) }}"
   max_fail_percentage: 99
   roles:
     - role: olmv1_operator
