@@ -44,10 +44,17 @@ cleanup: true
 # that serves the published certified-operators index. The package list is
 # enumerated from the FBC index image (requires python3 + crane); bundles are
 # installed from the ClusterCatalog served on the cluster.
+# Pin a digest (@sha256:...) on both images for a reproducible run; when
+# olmv1_catalog_image carries a digest, the playbook refuses to run unless the
+# catalog serves exactly that digest.
 # olmv1_index_image: registry.redhat.io/redhat/certified-operator-index:v5.1
-# ClusterCatalog that serves the certified-operators index image.
+# ClusterCatalog that serves the certified-operators index image. The tests
+# source exclusively from it (ClusterExtension source selector); other
+# ClusterCatalogs on the cluster are not used.
 # olmv1_catalog_name: openshift-certified-operators
 # olmv1_catalog_image: registry.redhat.io/redhat/certified-operator-index:v5.1
+# Create the ClusterCatalog pinned to olmv1_catalog_image when missing.
+# olmv1_catalog_create: false
 # Packages to test. When empty, the package list is enumerated from the
 # olmv1_index_image.
 # packages:
