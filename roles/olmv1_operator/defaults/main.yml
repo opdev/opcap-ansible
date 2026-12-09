@@ -22,3 +22,7 @@ olmv1_operator_namespace: >-
 # Delete an explicit namespace created for the assessment after deleting the
 # ClusterExtension. Keep false for callers that supply a shared/pre-existing namespace.
 olmv1_operator_cleanup_namespace: false
+# ClusterCatalog to resolve packages from. Set this to the ClusterCatalog that
+# serves the release under test. Must match a ClusterCatalog's
+# olm.operatorframework.io/metadata.name label (used as the CE source selector).
+olmv1_catalog_name: openshift-certified-operators
