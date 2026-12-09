@@ -32,6 +32,7 @@
           sourceType: Catalog
           catalog:
             packageName: "{{ package }}"
+            version: "{{ olmv1_operator_version_constraint | default(omit, true) }}"
             selector:
               matchLabels:
                 olm.operatorframework.io/metadata.name: "{{ olmv1_catalog_name }}"
@@ -52,8 +53,16 @@
       ) or
       (
         olmv1_operator_ce.resources[0].status.conditions | default([]) |
+        selectattr('type', 'eq', 'Installed') |
+        map(attribute='status') | first | default('') == 'False' and
+        olmv1_operator_ce.resources[0].status.conditions | default([]) |
+        selectattr('type', 'eq', 'Installed') |
+        map(attribute='reason') | first | default('') == 'Failed'
+      ) or
+      (
+        olmv1_operator_ce.resources[0].status.conditions | default([]) |
         selectattr('type', 'eq', 'Progressing') |
-        map(attribute='reason') | first | default('') in ['Retrying', 'Blocked']
+        map(attribute='reason') | first | default('') == 'Blocked'
       )
     )
   retries: "{{ olmv1_operator_timeout_retries }}"
@@ -69,7 +78,7 @@
     olmv1_operator_installed: >-
       {{ olmv1_operator_ce_status.conditions | default([]) |
          selectattr('type', 'eq', 'Installed') |
-         map(attribute='status') | first | default('False') }}
+         map(attribute='status') | first | default(false) | bool }}
     olmv1_operator_installed_reason: >-
       {{ olmv1_operator_ce_status.conditions | default([]) |
          selectattr('type', 'eq', 'Installed') |
@@ -93,8 +102,10 @@
 - name: Classify install result
   ansible.builtin.set_fact:
     olmv1_operator_result: >-
-      {{ 'ready' if olmv1_operator_installed == 'True'
-         else ('failed' if olmv1_operator_progressing_reason in ['Retrying', 'Blocked']
+      {{ 'ready' if olmv1_operator_installed | bool
+         else ('failed' if (not (olmv1_operator_installed | bool) and
+                            olmv1_operator_installed_reason == 'Failed') or
+                           olmv1_operator_progressing_reason == 'Blocked'
                else 'timeout') }}
 
 - name: Create evidence directory
@@ -138,7 +149,11 @@
 - name: Build results TSV line
   ansible.builtin.set_fact:
     olmv1_operator_tsv_line: >-
-      {{ [olmv1_run_date, package, olmv1_operator_version,
+      {{ [olmv1_run_date, package,
+          olmv1_operator_version_constraint | default(''),
+          olmv1_operator_version,
+          olmv1_operator_source_catalog | default(''),
+          olmv1_catalog_name,
           olmv1_operator_result, olmv1_operator_progressing_reason,
           olmv1_operator_progressing_message,
           olmv1_operator_installed_reason,
