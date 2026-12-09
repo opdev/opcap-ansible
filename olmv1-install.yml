@@ -2,10 +2,10 @@
 - name: Gather cluster info and OLMv1 inventory
   hosts: localhost
   vars:
-    # Path to the catalogs/<release> directory of a certified-operators
-    # checkout. Used only to build the package list. The bundles that are
-    # installed come from the published catalog (olmv1_catalog_name).
-    olmv1_catalog_path: "{{ lookup('env', 'OLMV1_CATALOG_PATH') | default(playbook_dir + '/../certified-operators/catalogs/v5.1', true) }}"
+    # FBC index image to enumerate the package list from (overridable).
+    # The bundles that are installed come from the ClusterCatalog served on
+    # the cluster (olmv1_catalog_name); the image is used for enumeration.
+    olmv1_index_image: "{{ lookup('env', 'OLMV1_INDEX_IMAGE') | default('registry.redhat.io/redhat/certified-operator-index:v5.1', true) }}"
     olmv1_catalog_name: openshift-certified-operators
     olmv1_catalog_image: registry.redhat.io/redhat/certified-operator-index:v5.1
   gather_facts: false
@@ -83,38 +83,37 @@
     - name: Note the catalog source image
       ansible.builtin.debug:
         msg: "ClusterCatalog {{ olmv1_catalog_name }} serves {{ clustercatalog.resources[0].spec.source.image.ref | default('unknown') }}"
-    - name: Check that the catalog directory exists
-      ansible.builtin.stat:
-        path: "{{ olmv1_catalog_path }}"
-      register: catalog_path_stat
+    - name: Enumerate packages from the index image
+      ansible.builtin.command:
+        argv:
+          - python3
+          - "{{ playbook_dir }}/scripts/fbc_index.py"
+          - --image
+          - "{{ olmv1_index_image }}"
+          - --json
+      register: olmv1_index_result
       when: packages | default([]) | length == 0
-    - name: Fail when the catalog directory is missing
+      changed_when: false
+      failed_when: false
+    - name: Fail when the index image cannot be read
       ansible.builtin.fail:
         msg: >-
-          olmv1_catalog_path does not exist: {{ olmv1_catalog_path }}.
-          Point it at a catalogs/<release> directory of the
-          certified-operators repository, or set 'packages' in vars.yml.
+          Could not enumerate packages from {{ olmv1_index_image }}.
+          Check that the image exists, that it is reachable from this host
+          (crane pull required), and that 'crane' is on PATH.
+          stderr: {{ olmv1_index_result.stderr | default('none') }}
       when:
         - packages | default([]) | length == 0
-        - not catalog_path_stat.stat.exists
-    - name: List packages in the catalog directory
-      ansible.builtin.find:
-        paths: "{{ olmv1_catalog_path }}"
-        file_type: directory
-      register: catalog_dirs
-      when: packages | default([]) | length == 0
-    - name: Build package list from the catalog directory
+        - olmv1_index_result.rc | default(1) != 0
+    - name: Set package list from the index image
       ansible.builtin.set_fact:
-        packages: "{{ catalog_dirs.files | map(attribute='path') | map('basename') | sort | list }}"
-      when:
-        - packages | default([]) | length == 0
-        - catalog_dirs is defined
+        packages: "{{ (olmv1_index_result.stdout | from_json).packages }}"
+      when: packages | default([]) | length == 0
     - name: Fail when the package list is empty
       ansible.builtin.fail:
         msg: >-
-          No packages found. Set 'packages' in vars.yml, or point
-          'olmv1_catalog_path' at a catalogs/<release> directory of the
-          certified-operators repository (current value: {{ olmv1_catalog_path }}).
+          No packages found in {{ olmv1_index_image }}. Set 'packages' in
+          vars.yml, or point 'olmv1_index_image' at another FBC index image.
       when: packages | default([]) | length == 0
     - name: Normalize package entries to dicts
       ansible.builtin.set_fact:

@@ -17,8 +17,9 @@ Prerequisites:
 * A disposable OpenShift 5.1 or newer cluster with OLMv1 available.
 * A `ClusterCatalog` that serves the published certified-operators index
   image. The default name is `openshift-certified-operators`.
-* A checkout of the `certified-operators` repository (only used to build the
-  package list; the bundles come from the published catalog)
+* The `python3` and `crane` binaries on the control host (used to enumerate
+  the package list from the FBC index image; bundles come from the published
+  catalog on the cluster)
 * The `kubernetes.core` collection
 
 Namespace handling:
@@ -42,7 +43,7 @@ ansible-navigator run olmv1-install.yml --container-engine podman --eei quay.io/
 or with a virtual environment:
 
 ```
-ansible-playbook -e @vars.yml -e olmv1_catalog_path=/path/to/certified-operators/catalogs/v5.1 olmv1-install.yml
+ansible-playbook -e @vars.yml -e olmv1_index_image=registry.redhat.io/redhat/certified-operator-index:v5.1 olmv1-install.yml
 ```
 
 Results are appended to `olmv1-evidence/<date>/results.tsv`, and a line per

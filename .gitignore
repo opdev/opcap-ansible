@@ -48,3 +48,10 @@ olmv1-evidence/
 
 # local virtualenv
 .venv/
+
+# OLMv1 audit tooling: extracted index cache and generated reports
+.fbc-cache/
+*-audit*.tsv
+
+# Python bytecode
+__pycache__/
