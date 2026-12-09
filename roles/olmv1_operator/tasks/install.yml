@@ -35,7 +35,7 @@
             version: "{{ olmv1_operator_version_constraint | default(omit, true) }}"
             selector:
               matchLabels:
-                olm.operatorframework.io/metadata.name: "{{ olmv1_catalog_name }}"
+                olm.operatorframework.io/metadata.name: "{{ olmv1_operator_catalog_name }}"
 
 - name: Wait for ClusterExtension to resolve
   kubernetes.core.k8s_info:
