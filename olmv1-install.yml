@@ -5,9 +5,16 @@
     # FBC index image to enumerate the package list from (overridable).
     # The bundles that are installed come from the ClusterCatalog served on
     # the cluster (olmv1_catalog_name); the image is used for enumeration.
+    # Pin a digest (repo/image@sha256:...) to make the run reproducible.
     olmv1_index_image: "{{ lookup('env', 'OLMV1_INDEX_IMAGE') | default('registry.redhat.io/redhat/certified-operator-index:v5.1', true) }}"
     olmv1_catalog_name: openshift-certified-operators
+    # Image the ClusterCatalog serves (or should serve, with olmv1_catalog_create).
+    # Used for catalog creation and, when a digest is pinned, verified against
+    # the catalog's resolved source before any test runs.
     olmv1_catalog_image: registry.redhat.io/redhat/certified-operator-index:v5.1
+    # Set to true to create the ClusterCatalog pinned to olmv1_catalog_image
+    # when it does not exist (disposable test clusters).
+    olmv1_catalog_create: false
   gather_facts: false
   tasks:
     - name: Only gather date_time to facts
@@ -61,12 +68,38 @@
         name: "{{ olmv1_catalog_name }}"
       register: clustercatalog
       failed_when: false
+    - name: Note the catalog source image
+      ansible.builtin.debug:
+        msg: "ClusterCatalog {{ olmv1_catalog_name }} declares {{ clustercatalog.resources[0].spec.source.image.ref | default('unknown') }}"
+      when: clustercatalog.resources | default([]) | length > 0
+    # Optionally create the ClusterCatalog pinned to olmv1_catalog_image. The
+    # assessment then resolves exclusively from it, never from any other
+    # ClusterCatalog in the cluster.
+    - name: Create the ClusterCatalog when requested and missing
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: olm.operatorframework.io/v1
+          kind: ClusterCatalog
+          metadata:
+            name: "{{ olmv1_catalog_name }}"
+            labels:
+              opdev: opcap
+              opcap: olmv1
+          spec:
+            source:
+              type: Image
+              image:
+                ref: "{{ olmv1_catalog_image }}"
+      when:
+        - olmv1_catalog_create | default(false) | bool
+        - clustercatalog.resources is not defined or clustercatalog.resources | length == 0
     - name: Fail when the certified-operators ClusterCatalog is missing
       ansible.builtin.fail:
         msg: >-
           ClusterCatalog {{ olmv1_catalog_name }} was not found. OLMv1 resolves
-          packages from ClusterCatalogs. Create one that serves the published
-          certified-operators index image, for example:
+          packages from ClusterCatalogs. Re-run with -e olmv1_catalog_create=true
+          to create it pinned to {{ olmv1_catalog_image }}, or create it yourself:
           oc apply -f - <<'EOF'
           apiVersion: olm.operatorframework.io/v1
           kind: ClusterCatalog
@@ -79,10 +112,45 @@
                 ref: {{ olmv1_catalog_image }}
           EOF
           Then run this playbook again.
-      when: clustercatalog.resources is not defined or clustercatalog.resources | length == 0
-    - name: Note the catalog source image
-      ansible.builtin.debug:
-        msg: "ClusterCatalog {{ olmv1_catalog_name }} serves {{ clustercatalog.resources[0].spec.source.image.ref | default('unknown') }}"
+      when:
+        - clustercatalog.resources is not defined or clustercatalog.resources | length == 0
+        - not (olmv1_catalog_create | default(false) | bool)
+    - name: Refresh the ClusterCatalog status
+      kubernetes.core.k8s_info:
+        api_version: "olm.operatorframework.io/v1"
+        kind: ClusterCatalog
+        name: "{{ olmv1_catalog_name }}"
+      register: clustercatalog
+      until: >-
+        clustercatalog.resources | length > 0 and
+        (clustercatalog.resources[0].status.conditions | default([]) |
+         selectattr('type', 'eq', 'Serving') |
+         map(attribute='status') | first | default('') == 'True')
+      retries: 30
+      delay: 10
+      failed_when: false
+    - name: Fail when the ClusterCatalog is not Serving
+      ansible.builtin.fail:
+        msg: >-
+          ClusterCatalog {{ olmv1_catalog_name }} is not Serving.
+          Conditions: {{ clustercatalog.resources[0].status.conditions | default('none') }}
+      when: >-
+        clustercatalog.resources | default([]) | length == 0 or
+        (clustercatalog.resources[0].status.conditions | default([]) |
+         selectattr('type', 'eq', 'Serving') |
+         map(attribute='status') | first | default('') != 'True')
+    - name: Fail when the catalog serves an unexpected digest
+      ansible.builtin.fail:
+        msg: >-
+          ClusterCatalog {{ olmv1_catalog_name }} serves
+          {{ clustercatalog.resources[0].status.resolvedSource.image.ref | default('unknown') }},
+          which does not match the pinned digest in olmv1_catalog_image
+          ({{ olmv1_catalog_image }}). Refusing to test a different build than
+          the one you pinned.
+      when:
+        - olmv1_catalog_image is search('@sha256:[0-9a-f]{64}\s*$')
+        - olmv1_catalog_image.split('@')[1] not in
+          (clustercatalog.resources[0].status.resolvedSource.image.ref | default(''))
     - name: Enumerate packages from the index image
       ansible.builtin.command:
         argv:
