@@ -7,10 +7,18 @@ olmv1_operator_timeout_retries: 40
 olmv1_operator_timeout_delay: 15
 # Directory for evidence and the results TSV.
 olmv1_operator_evidence_dir: "{{ playbook_dir }}/olmv1-evidence/{{ olmv1_run_date | default('run') }}"
+# Optional prefix for a unique per-package namespace. This keeps concurrent or
+# sequential assessments isolated on clusters where spec.namespace is required.
+olmv1_operator_namespace_prefix: ""
 # Optional namespace to install the operator into. When set, the role creates
 # the namespace and the extension installs into it (OLMv1 installs into
 # existing namespaces without managing their lifecycle). This is required on
 # clusters without the BoxcutterRuntime feature gate (e.g. standard feature
 # set). When unset, the namespace is omitted and OLMv1 creates and manages
 # its own namespace (requires BoxcutterRuntime).
-olmv1_operator_namespace: ""
+olmv1_operator_namespace: >-
+  {{ (olmv1_operator_namespace_prefix ~ package)[:63]
+     if olmv1_operator_namespace_prefix | length > 0 else '' }}
+# Delete an explicit namespace created for the assessment after deleting the
+# ClusterExtension. Keep false for callers that supply a shared/pre-existing namespace.
+olmv1_operator_cleanup_namespace: false

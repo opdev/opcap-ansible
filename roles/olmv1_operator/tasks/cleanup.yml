@@ -20,3 +20,27 @@
       {{ olmv1_operator_delete_result.msg | default('unknown error') }}.
       Check for finalizers and leftover resources.
   when: olmv1_operator_delete_result is failed
+
+- name: Delete assessment namespace when requested
+  kubernetes.core.k8s:
+    state: absent
+    api_version: v1
+    kind: Namespace
+    name: "{{ olmv1_operator_namespace }}"
+    wait: true
+    wait_timeout: 300
+  register: olmv1_operator_namespace_delete_result
+  failed_when: false
+  when:
+    - olmv1_operator_cleanup_namespace | bool
+    - olmv1_operator_namespace | default('') | length > 0
+
+- name: Report namespace cleanup failure
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: Namespace {{ olmv1_operator_namespace }} was not deleted cleanly:
+      {{ olmv1_operator_namespace_delete_result.msg | default('unknown error') }}.
+  when:
+    - olmv1_operator_cleanup_namespace | bool
+    - olmv1_operator_namespace | default('') | length > 0
+    - olmv1_operator_namespace_delete_result is failed
