@@ -167,6 +167,7 @@
   roles:
     - role: olmv1_operator
       olmv1_operator_mode: install
+      olmv1_operator_catalog_name: "{{ olmv1_catalog_name }}"
     - role: olmv1_operator
       olmv1_operator_mode: cleanup
       when: cleanup | default(true)
